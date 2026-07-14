@@ -1,7 +1,22 @@
-import { createContext, useContext, useReducer, useEffect } from 'react';
-import type { ReactNode } from 'react';
-import type { Book } from '../types/Book';
-import { getFavorites, addToFavorites, removeFromFavorites } from '../services/favoritesApi';
+import {
+  createContext,
+  useContext,
+  useReducer,
+  useEffect,
+  useCallback,
+  useMemo,
+} from "react";
+import type { ReactNode } from "react";
+import type { Book } from "../types/Book";
+import {
+  getFavorites,
+  addToFavorites,
+  removeFromFavorites,
+} from "../services/favoritesApi";
+import {
+  AsyncStateManager,
+  executeWithState,
+} from "../utils/asyncStateManager";
 
 interface FavoritesState {
   favorites: Book[];
@@ -17,14 +32,16 @@ interface FavoritesContextType {
   refreshFavorites: () => Promise<void>;
 }
 
-const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
+const FavoritesContext = createContext<FavoritesContextType | undefined>(
+  undefined,
+);
 
 type FavoritesAction =
-  | { type: 'FETCH_START' }
-  | { type: 'FETCH_SUCCESS'; payload: Book[] }
-  | { type: 'FETCH_ERROR'; payload: string }
-  | { type: 'ADD_FAVORITE'; payload: Book }
-  | { type: 'REMOVE_FAVORITE'; payload: string };
+  | { type: "FETCH_START" }
+  | { type: "FETCH_SUCCESS"; payload: Book[] }
+  | { type: "FETCH_ERROR"; payload: string }
+  | { type: "ADD_FAVORITE"; payload: Book }
+  | { type: "REMOVE_FAVORITE"; payload: string };
 
 const initialState: FavoritesState = {
   favorites: [],
@@ -32,36 +49,39 @@ const initialState: FavoritesState = {
   error: null,
 };
 
-const favoritesReducer = (state: FavoritesState, action: FavoritesAction): FavoritesState => {
+const favoritesReducer = (
+  state: FavoritesState,
+  action: FavoritesAction,
+): FavoritesState => {
   switch (action.type) {
-    case 'FETCH_START':
+    case "FETCH_START":
       return {
         ...state,
         loading: true,
         error: null,
       };
-    case 'FETCH_SUCCESS':
+    case "FETCH_SUCCESS":
       return {
         ...state,
         loading: false,
         favorites: action.payload,
         error: null,
       };
-    case 'FETCH_ERROR':
+    case "FETCH_ERROR":
       return {
         ...state,
         loading: false,
         error: action.payload,
       };
-    case 'ADD_FAVORITE':
+    case "ADD_FAVORITE":
       return {
         ...state,
         favorites: [...state.favorites, action.payload],
       };
-    case 'REMOVE_FAVORITE':
+    case "REMOVE_FAVORITE":
       return {
         ...state,
-        favorites: state.favorites.filter(book => book.id !== action.payload),
+        favorites: state.favorites.filter((book) => book.id !== action.payload),
       };
     default:
       return state;
@@ -73,71 +93,84 @@ interface FavoritesProviderProps {
 }
 
 export const FavoritesProvider = ({ children }: FavoritesProviderProps) => {
+  const manager = useMemo(() => new AsyncStateManager(), []);
   const [state, dispatch] = useReducer(favoritesReducer, initialState);
 
-  const refreshFavorites = async () => {
-    dispatch({ type: 'FETCH_START' });
-    
-    try {
-      const favorites = await getFavorites();
-      dispatch({ type: 'FETCH_SUCCESS', payload: favorites });
-    } catch (error) {
+  const refreshFavorites = useCallback(async () => {
+    dispatch({ type: "FETCH_START" });
+
+    const favorites = await executeWithState(
+      manager,
+      "refresh_favorites",
+      getFavorites,
+    );
+    if (favorites) {
+      dispatch({ type: "FETCH_SUCCESS", payload: favorites });
+    }
+
+    if (manager.getError("refresh_favorites")) {
       dispatch({
-        type: 'FETCH_ERROR',
-        payload: error instanceof Error ? error.message : 'Falha ao carregar favoritos',
+        type: "FETCH_ERROR",
+        payload:
+          manager.getError("refresh_favorites") ??
+          "Falha ao carregar favoritos",
       });
     }
-  };
+  }, [dispatch, manager]);
 
   const addFavorite = async (book: Book) => {
-    console.log('[FavoritesContext] Adding favorite:', book.id);
-    try {
-      const isAlreadyFavorite = state.favorites.some(fav => fav.id === book.id);
-      if (isAlreadyFavorite) {
-        console.log('[FavoritesContext] Book already favorite, skipping');
-        return;
-      }
+    const isAlreadyFavorite = state.favorites.some((fav) => fav.id === book.id);
+    if (isAlreadyFavorite) {
+      return;
+    }
 
-      await addToFavorites(book);
-      dispatch({ type: 'ADD_FAVORITE', payload: book });
-      console.log('[FavoritesContext] Favorite added successfully');
-    } catch (error) {
-      console.error('[FavoritesContext] Error adding favorite:', error);
+    await executeWithState(manager, "add_favorite", async () =>
+      addToFavorites(book),
+    );
+    dispatch({ type: "ADD_FAVORITE", payload: book });
+
+    if (manager.getError("add_favorite")) {
       dispatch({
-        type: 'FETCH_ERROR',
-        payload: error instanceof Error ? error.message : 'Falha ao adicionar aos favoritos',
+        type: "FETCH_ERROR",
+        payload:
+          manager.getError("add_favorite") ??
+          "Falha ao adicionar aos favoritos",
       });
     }
   };
 
   const removeFavorite = async (bookId: string) => {
-    try {
-      await removeFromFavorites(bookId);
-      dispatch({ type: 'REMOVE_FAVORITE', payload: bookId });
-    } catch (error) {
+    await executeWithState(manager, "remove_favorite", async () =>
+      removeFromFavorites(bookId),
+    );
+    dispatch({ type: "REMOVE_FAVORITE", payload: bookId });
+
+    if (manager.getError("remove_favorite")) {
       dispatch({
-        type: 'FETCH_ERROR',
-        payload: error instanceof Error ? error.message : 'Falha ao remover dos favoritos',
+        type: "FETCH_ERROR",
+        payload:
+          manager.getError("remove_favorite") ??
+          "Falha ao remover dos favoritos",
       });
     }
   };
 
   const isFavorite = (bookId: string): boolean => {
-    return state.favorites.some(book => book.id === bookId);
+    return state.favorites.some((book) => book.id === bookId);
   };
 
   useEffect(() => {
     refreshFavorites();
-  }, []);
+  }, [refreshFavorites]);
 
   return (
-    <FavoritesContext.Provider 
-      value={{ 
-        state, 
-        addFavorite, 
-        removeFavorite, 
-        isFavorite, 
-        refreshFavorites 
+    <FavoritesContext.Provider
+      value={{
+        state,
+        addFavorite,
+        removeFavorite,
+        isFavorite,
+        refreshFavorites,
       }}
     >
       {children}
@@ -149,7 +182,9 @@ export const FavoritesProvider = ({ children }: FavoritesProviderProps) => {
 export const useFavorites = () => {
   const context = useContext(FavoritesContext);
   if (context === undefined) {
-    throw new Error('useFavorites deve ser usado dentro de um FavoritesProvider');
+    throw new Error(
+      "useFavorites deve ser usado dentro de um FavoritesProvider",
+    );
   }
   return context;
 };
