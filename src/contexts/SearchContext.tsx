@@ -1,9 +1,19 @@
-import { createContext, useContext, useReducer, useEffect } from 'react';
-import type { ReactNode } from 'react';
-import type { Book } from '../types/Book';
-import type { SearchState } from '../types/GoogleBooks';
-import { searchBooks } from '../services/googleBooksApi';
-import { preloadBooksData } from '../utils/BookCompositionService';
+import {
+  createContext,
+  useContext,
+  useReducer,
+  useEffect,
+  useMemo,
+} from "react";
+import type { ReactNode } from "react";
+import type { Book } from "../types/Book";
+import type { SearchState } from "../types/GoogleBooks";
+import { searchBooks } from "../services/googleBooksApi";
+import { preloadBooksData } from "../utils/BookCompositionService";
+import {
+  AsyncStateManager,
+  executeWithState,
+} from "../utils/asyncStateManager";
 
 interface SearchContextType {
   state: SearchState;
@@ -14,29 +24,32 @@ interface SearchContextType {
 const SearchContext = createContext<SearchContextType | undefined>(undefined);
 
 type SearchAction =
-  | { type: 'SEARCH_START'; payload: string }
-  | { type: 'SEARCH_SUCCESS'; payload: { books: Book[]; totalItems: number } }
-  | { type: 'SEARCH_ERROR'; payload: string }
-  | { type: 'CLEAR_SEARCH' };
+  | { type: "SEARCH_START"; payload: string }
+  | { type: "SEARCH_SUCCESS"; payload: { books: Book[]; totalItems: number } }
+  | { type: "SEARCH_ERROR"; payload: string }
+  | { type: "CLEAR_SEARCH" };
 
 const initialState: SearchState = {
   books: [],
   loading: false,
   error: null,
-  query: '',
+  query: "",
   totalItems: 0,
 };
 
-const searchReducer = (state: SearchState, action: SearchAction): SearchState => {
+const searchReducer = (
+  state: SearchState,
+  action: SearchAction,
+): SearchState => {
   switch (action.type) {
-    case 'SEARCH_START':
+    case "SEARCH_START":
       return {
         ...state,
         loading: true,
         error: null,
         query: action.payload,
       };
-    case 'SEARCH_SUCCESS':
+    case "SEARCH_SUCCESS":
       return {
         ...state,
         loading: false,
@@ -44,7 +57,7 @@ const searchReducer = (state: SearchState, action: SearchAction): SearchState =>
         totalItems: action.payload.totalItems,
         error: null,
       };
-    case 'SEARCH_ERROR':
+    case "SEARCH_ERROR":
       return {
         ...state,
         loading: false,
@@ -52,8 +65,10 @@ const searchReducer = (state: SearchState, action: SearchAction): SearchState =>
         books: [],
         totalItems: 0,
       };
-    case 'CLEAR_SEARCH':
-      console.log('[SearchContext] CLEARING SEARCH - this should not happen during favorites!');
+    case "CLEAR_SEARCH":
+      console.log(
+        "[SearchContext] CLEARING SEARCH - this should not happen during favorites!",
+      );
       return initialState;
     default:
       return state;
@@ -65,17 +80,20 @@ interface SearchProviderProps {
 }
 
 export const SearchProvider = ({ children }: SearchProviderProps) => {
+  const manager = useMemo(() => new AsyncStateManager(), []);
+
   // Verifica se há estado salvo no sessionStorage
-  const savedState = sessionStorage.getItem('searchState');
-  const initialStateWithSaved = savedState ? JSON.parse(savedState) : initialState;
-  
+  const savedState = sessionStorage.getItem("searchState");
+  const initialStateWithSaved = savedState
+    ? JSON.parse(savedState)
+    : initialState;
+
   const [state, dispatch] = useReducer(searchReducer, initialStateWithSaved);
 
   // Salva o estado no sessionStorage sempre que mudar (exceto no estado inicial)
   useEffect(() => {
     if (state.query || state.books.length > 0) {
-      sessionStorage.setItem('searchState', JSON.stringify(state));
-      console.log('[SearchContext] State saved to sessionStorage:', state);
+      sessionStorage.setItem("searchState", JSON.stringify(state));
     }
   }, [state]);
 
@@ -84,35 +102,42 @@ export const SearchProvider = ({ children }: SearchProviderProps) => {
       return;
     }
 
-    dispatch({ type: 'SEARCH_START', payload: query });
+    dispatch({ type: "SEARCH_START", payload: query });
 
-    try {
-      const response = await searchBooks(query);
-      const books = response.items || [];
-      
+    const response = await executeWithState(manager, "search_books", async () =>
+      searchBooks(query),
+    );
+
+    if (!response || manager.getError("search_books")) {
       dispatch({
-        type: 'SEARCH_SUCCESS',
-        payload: {
-          books,
-          totalItems: response.totalItems,
-        },
+        type: "SEARCH_ERROR",
+        payload: manager.getError("search_books") ?? "Falha ao buscar livros",
       });
+      return;
+    }
 
-      if (books.length > 0) {
-        preloadBooksData(books).catch(error => {
-          console.warn('[searchContext] Erro ao precarregar dados de composição:', error);
-        });
-      }
-    } catch (error) {
-      dispatch({
-        type: 'SEARCH_ERROR',
-        payload: error instanceof Error ? error.message : 'Falha ao buscar livros',
+    const books = response.items || [];
+
+    dispatch({
+      type: "SEARCH_SUCCESS",
+      payload: {
+        books,
+        totalItems: response.totalItems,
+      },
+    });
+
+    if (books.length > 0) {
+      preloadBooksData(books).catch((error) => {
+        console.warn(
+          "[SearchContext] Erro ao precarregar dados de composição:",
+          error,
+        );
       });
     }
   };
 
   const clearSearch = () => {
-    dispatch({ type: 'CLEAR_SEARCH' });
+    dispatch({ type: "CLEAR_SEARCH" });
   };
 
   return (
@@ -126,7 +151,7 @@ export const SearchProvider = ({ children }: SearchProviderProps) => {
 export const useSearch = () => {
   const context = useContext(SearchContext);
   if (context === undefined) {
-    throw new Error('useSearch deve ser usado dentro de um SearchProvider');
+    throw new Error("useSearch deve ser usado dentro de um SearchProvider");
   }
   return context;
 };
