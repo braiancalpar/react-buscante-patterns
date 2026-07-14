@@ -1,11 +1,7 @@
 import type { GoogleBooksResponse, GoogleBooksVolume } from '../types/GoogleBooks';
 import type { Book } from '../types/Book';
 
-// Use uma API key
-// Crie um projeto no Google Cloud, habilite a Books API e gere uma chave. Depois, use variável de ambiente:
-// Crie um arquivo .env e escreva VITE_GOOGLE_BOOKS_API_KEY=sua_chave
-// No código:
-// const apiKey = import.meta.env.VITE_GOOGLE_BOOKS_API_KEY;
+
 
 const GOOGLE_BOOKS_API_URL = 'https://www.googleapis.com/books/v1/volumes';
 
