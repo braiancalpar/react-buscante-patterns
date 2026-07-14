@@ -1,3 +1,21 @@
+# React Buscante
+
+> **Observação:** a integração com a API Google Books não está funcionando no momento e será ajustada futuramente.
+
+Projeto desenvolvido durante o curso [React: lidando com padrões e otimizações para aplicações web robustas](https://cursos.alura.com.br/course/padroes-otimizacoes-aplicacoes-robustas), da Alura.
+
+## O que foi desenvolvido durante o curso
+
+- Criação de um `fetchWithTimeout` reutilizável, com tempo limite e novas tentativas, aplicado às requisições da Google Books e dos favoritos.
+- Uso de `Promise.allSettled` para tratar separadamente possíveis falhas ao buscar um livro e verificar se ele está entre os favoritos.
+- Implementação do padrão Adapter, com uma interface genérica, uma classe base e adaptadores específicos para normalizar os dados da Google Books e dos favoritos antes de utilizá-los na aplicação.
+- Centralização dos estados assíncronos em um `AsyncStateManager`, responsável pelos estados de carregamento e erro das operações nos contextos de busca e favoritos.
+- Implementação de cache em múltiplas camadas, combinando memória e `localStorage`, com controle de validade por TTL para livros e favoritos.
+- Deduplicação de requisições simultâneas por chave, evitando chamadas repetidas enquanto uma mesma operação ainda está em andamento.
+
+<details>
+<summary>Base</summary>
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
@@ -67,3 +85,5 @@ export default tseslint.config([
   },
 ])
 ```
+
+</details>
